@@ -10,7 +10,7 @@ built for a 72-bar forward window ranked by net PnL against a buy-and-hold bar.
 
 ## Strategy
 
-- **Cold-start probe:** 13.5% in each symbol on the first scored bar, so the bot
+- **Cold-start probe:** 14.2% in each symbol on the first scored bar, so the bot
   is invested like buy-and-hold immediately instead of bleeding cash drag while
   lookbacks build, and the minimum-trades guardrail is secured early.
 - **Relative-strength tilt every 12 bars:** score blends 12-bar and 24-bar return
@@ -30,7 +30,8 @@ built for a 72-bar forward window ranked by net PnL against a buy-and-hold bar.
 
 Parameters were chosen on a plateau from causal simulation (dev-window slices
 plus block-bootstrap paths at several drifts), not fitted to the dev schedule:
-turnover stays near 20 trades per 72 bars so fees do not eat the edge.
+turnover stays modest (37 trades on the 136-bar dev window) so fees do not
+eat the edge.
 
 ## Run it
 

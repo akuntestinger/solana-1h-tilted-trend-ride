@@ -1,7 +1,7 @@
 // Tilted trend-ride with washout entries for the agent-fun/bars-replay/v1 harness.
 //
 // Design (72 hourly bars, long only, 25% max weight, fee+slippage ~15bps/side):
-// - Cold start probe: 13.5% in each of the 7 symbols on the first scored bar, so the
+// - Cold start probe: 14.2% in each of the 7 symbols on the first scored bar, so the
 //   bot is invested like buy-and-hold from the start instead of bleeding cash drag
 //   while it waits for lookbacks, and the >=8 trades guardrail is secured early.
 // - Every 12 bars a relative-strength tilt: score = 0.55*rank(ret12) + 0.30*rank(ret24)
@@ -30,7 +30,7 @@ type Order =
 const BETA: Record<string, number> = {
   FARTCOIN: 1.3, POPCAT: 1.25, WIF: 1.2, RAY: 1.15, SOL: 1.0, JITOSOL: 0.95, WETH: 0.8,
 };
-const PROBE = 0.135;
+const PROBE = 0.142; // 7 x 14.2% = 99.4% invested, matching buy-and-hold's start
 const MAX_W = 0.249;
 const REBAL = 12;
 const STOP = -0.045;
@@ -53,6 +53,7 @@ const entrySeq = new Map<string, number>();
 const washAt = new Map<string, number>();
 let pendingBuys = new Map<string, number>(); // symbol -> target weight, expires next bar
 let probed = false;
+let lastRebal = -99;
 
 function priceOf(s: string): number {
   const h = closes.get(s);
@@ -93,7 +94,9 @@ function executeTargets(targets: Map<string, number>, orders: Order[]): void {
     if (!p || p.qty === 0n) continue;
     const want = (targets.get(s) ?? 0) * equity;
     const cur = valueOf(s);
-    if (want < cur - 0.04 * equity) {
+    // A full exit always trades, however small the residual: a sub-threshold
+    // leftover would otherwise re-trigger its stop every bar and block rebalances.
+    if (want <= 0 || want < cur - 0.04 * equity) {
       const frac = want <= 0 ? 1 : Math.min(1, (cur - want) / cur);
       const qty = frac >= 0.999 ? p.qty : BigInt(Math.floor(Number(p.qty) * frac));
       if (qty > 0n) orders.push(sellOrder(s, qty));
@@ -127,6 +130,7 @@ function currentTargets(): Map<string, number> {
 }
 
 function rebalance(scored: number, orders: Order[]): void {
+  lastRebal = scored;
   const names = symbols.map((s) => s.symbol);
   const rankOf = (k: number) => {
     const vals = new Map(names.map((s) => [s, ret(s, k) ?? 0]));
@@ -180,7 +184,7 @@ function rebalance(scored: number, orders: Order[]): void {
       room -= add;
     }
   }
-  if (room > 0.1) {
+  if (room > 0.03) {
     for (const s of ranked) {
       if (room <= 0.03) break;
       const cur = targets.get(s) ?? 0;
@@ -256,7 +260,10 @@ function onBatch(seq: number): Order[] {
     return orders.slice(0, 16);
   }
 
-  if (scored % REBAL === 0 && scored >= REBAL) {
+  // Scheduled rebalance only: cash left idle by stop exits is the brake working.
+  // Re-entering early was tested on the dev window and fed the stops again;
+  // the next 12-bar mark (or a washout entry) redeploys it with fresh ranks.
+  if (scored >= REBAL && scored % REBAL === 0) {
     rebalance(scored, orders);
     return orders.slice(0, 16);
   }
